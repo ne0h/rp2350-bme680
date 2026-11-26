@@ -10,8 +10,10 @@ cortex-m-rt      = "0.7.0"
 defmt            = "1.0.1"
 defmt-rtt        = "1.0.0"
 embedded-hal     = "1.0"
+heapless         = { version = "0.9", default-features = false }
 nb               = "1.0"
 panic-probe      = { version = "1.0.0", features = ["print-defmt"] }
+picoserve        = { version = "0.21", features = ["defmt", "embassy"] }
 static_cell      = "2.1"
 
 cyw43            = { version = "0.7.0",  features = ["defmt", "firmware-logs"] }
@@ -19,6 +21,7 @@ cyw43-pio        = { version = "0.10.0", features = ["defmt"] }
 embassy-executor = { version = "0.10.0", features = ["defmt", "platform-cortex-m", "executor-thread", "executor-interrupt"] }
 embassy-net      = { version = "0.9.1",  features = ["defmt", "icmp", "tcp", "dhcpv4", "medium-ethernet", "dns"] }
 embassy-rp       = { version = "0.10.0", features = ["defmt", "unstable-pac", "time-driver", "critical-section-impl", "rp235xa", "binary-info"] }
+embassy-sync     = { version = "0.8.0" }
 embassy-time     = { version = "0.5.1",  features = ["defmt", "defmt-timestamp-uptime"] }
 
 [profile.release]

@@ -1,5 +1,6 @@
 #![no_std]
 #![no_main]
+#![feature(impl_trait_in_assoc_type)]
 
 use bme68x::blocking::Bme68x;
 use bme68x::interface::{I2cAddress, I2cInterface};
@@ -8,6 +9,7 @@ use bsec::{
     SubscriptionScratch, clock::Clock,
 };
 use bsec_state::BsecStateFlash;
+use core::cell::Cell;
 use cyw43::Aligned;
 use cyw43::JoinOptions;
 use cyw43::aligned_bytes;
@@ -28,8 +30,19 @@ use embassy_rp::peripherals::I2C1;
 use embassy_rp::peripherals::PIO0;
 use embassy_rp::pio::InterruptHandler;
 use embassy_rp::pio::Pio;
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
 use embassy_time::Delay;
 use embassy_time::Timer;
+use picoserve::AppBuilder;
+use picoserve::AppRouter;
+use picoserve::ResponseSent;
+use picoserve::make_static;
+use picoserve::response::IntoResponse;
+use picoserve::response::Response;
+use picoserve::response::StatusCode;
+use picoserve::routing::get;
 use sensor::{Bme680Sensor, EmbassyClock};
 use static_cell::StaticCell;
 use {defmt_rtt as _, panic_probe as _};
@@ -58,7 +71,7 @@ async fn net_task(mut runner: embassy_net::Runner<'static, cyw43::NetDriver<'sta
     runner.run().await
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default, defmt::Format)]
 struct Measurement {
     iaq: f64,
     iaq_accuracy: u8,
@@ -91,6 +104,131 @@ impl Measurement {
                 _ => {}
             }
         }
+    }
+}
+
+static LATEST: Mutex<CriticalSectionRawMutex, Cell<Option<Measurement>>> =
+    Mutex::new(Cell::new(None));
+
+static SAVE_REQUEST: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+struct AppState {}
+
+impl AppBuilder for AppState {
+    type PathRouter = impl picoserve::routing::PathRouter;
+
+    fn build_app(self) -> picoserve::Router<Self::PathRouter> {
+        picoserve::Router::new()
+            .route("/", get(handle))
+            .route("/save", get(handle_save))
+    }
+}
+
+const WEB_TASK_POOL_SIZE: usize = 1;
+
+#[embassy_executor::task(pool_size = WEB_TASK_POOL_SIZE)]
+async fn web_task(
+    task_id: usize,
+    stack: embassy_net::Stack<'static>,
+    app: &'static AppRouter<AppState>,
+    config: &'static picoserve::Config,
+) -> ! {
+    let port = 80;
+    let mut tcp_rx_buffer = [0; 1024];
+    let mut tcp_tx_buffer = [0; 1024];
+    let mut http_buffer = [0; 2048];
+
+    picoserve::Server::new(app, config, &mut http_buffer)
+        .listen_and_serve(task_id, stack, port, &mut tcp_rx_buffer, &mut tcp_tx_buffer)
+        .await
+        .into_never()
+}
+
+struct MeasurementJson;
+
+impl IntoResponse for MeasurementJson {
+    async fn write_to<
+        R: picoserve::io::Read,
+        W: picoserve::response::ResponseWriter<Error = R::Error>,
+    >(
+        self,
+        connection: picoserve::response::Connection<'_, R>,
+        response_writer: W,
+    ) -> Result<ResponseSent, W::Error> {
+        match LATEST.lock(|c| c.get()) {
+            None => {
+                response_writer
+                    .write_response(
+                        connection,
+                        Response::new(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            r#"{"error":"no measurement yet"}"#,
+                        )
+                        .with_headers(("content-type", "application/json")),
+                    )
+                    .await
+            }
+            Some(m) => {
+                let mut buf = heapless::String::<256>::new();
+                let _ = core::fmt::write(
+                    &mut buf,
+                    format_args!(
+                        r#"{{"iaq":{iaq:.1},"iaq_accuracy":{acc},"temperature":{temp:.2},"pressure":{pres:.2},"humidity":{hum:.2},"gas":{gas:.0}}}"#,
+                        iaq = m.iaq,
+                        acc = m.iaq_accuracy,
+                        temp = m.temperature,
+                        pres = m.pressure,
+                        hum = m.humidity,
+                        gas = m.raw_gas,
+                    ),
+                );
+                response_writer
+                    .write_response(
+                        connection,
+                        Response::new(StatusCode::OK, buf)
+                            .with_headers(("content-type", "application/json")),
+                    )
+                    .await
+            }
+        }
+    }
+}
+
+async fn handle() -> MeasurementJson {
+    MeasurementJson
+}
+
+struct SaveResponse(bool);
+
+impl IntoResponse for SaveResponse {
+    async fn write_to<
+        R: picoserve::io::Read,
+        W: picoserve::response::ResponseWriter<Error = R::Error>,
+    >(
+        self,
+        connection: picoserve::response::Connection<'_, R>,
+        response_writer: W,
+    ) -> Result<ResponseSent, W::Error> {
+        let (status, body) = if self.0 {
+            (StatusCode::OK, r#"{"ok":true}"#)
+        } else {
+            (StatusCode::SERVICE_UNAVAILABLE, r#"{"ok":false}"#)
+        };
+        response_writer
+            .write_response(
+                connection,
+                Response::new(status, body).with_headers(("content-type", "application/json")),
+            )
+            .await
+    }
+}
+
+async fn handle_save() -> SaveResponse {
+    if LATEST.lock(|c| c.get()).is_some() {
+        SAVE_REQUEST.signal(());
+        SaveResponse(true)
+    } else {
+        SaveResponse(false)
     }
 }
 
@@ -165,7 +303,23 @@ async fn main(spawner: Spawner) {
     stack.wait_link_up().await;
     info!("Waiting for DHCP ...");
     stack.wait_config_up().await;
-    info!("Stack is up!");
+    info!("Stack is up!: {}", stack.config_v4());
+
+    let app = make_static!(AppRouter<AppState>, (AppState {}).build_app());
+    let config = make_static!(
+        picoserve::Config,
+        picoserve::Config::new(picoserve::Timeouts {
+            start_read_request: embassy_time::Duration::from_secs(5),
+            persistent_start_read_request: embassy_time::Duration::from_secs(1),
+            read_request: embassy_time::Duration::from_secs(1),
+            write: embassy_time::Duration::from_secs(1),
+        })
+        .keep_connection_alive()
+    );
+
+    for id in 0..WEB_TASK_POOL_SIZE {
+        spawner.spawn(web_task(id, stack, app, config).unwrap());
+    }
 
     //
     // Initialize BME680
@@ -300,10 +454,13 @@ async fn main(spawner: Spawner) {
 
         measurement.update(outputs);
 
+        LATEST.lock(|c| c.set(Some(measurement)));
+
         save_counter += 1;
         let accuracy_improved = measurement.iaq_accuracy > last_saved_accuracy;
         let hourly = save_counter >= 1200;
-        if accuracy_improved || hourly {
+        if accuracy_improved || hourly || SAVE_REQUEST.signaled() {
+            SAVE_REQUEST.reset();
             save_counter = 0;
             let mut state_buf = [0u8; 155];
             match bsec.get_state(&mut state_buf) {
