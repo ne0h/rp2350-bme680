@@ -5,6 +5,8 @@ runner = "probe-rs run --chip RP235x"
 target = "thumbv8m.main-none-eabihf"
 
 [env]
+CARGO_CFG_BSEC_INCLUDE_PATH = { value = "3rdparty/bsec", relative = true }
+CARGO_CFG_BSEC_LIBRARY_PATH = { value = "3rdparty/bsec", relative = true }
 DEFMT_LOG = "info"
-CARGO_CFG_BSEC_INCLUDE_PATH = { value = "bsec", relative = true }
-CARGO_CFG_BSEC_LIBRARY_PATH = { value = "bsec", relative = true }
+WIFI_SSID = "dummy"
+WIFI_PASS = "dummy"

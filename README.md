@@ -5,8 +5,8 @@ Reads IAQ, temperature, humidity, and pressure from a BME680 sensor on the Raspb
 ## Preparing
 
 ```bash
-probe-rs download cyw43-firmware/43439A0.bin --binary-format bin --chip RP235x --base-address 0x10100000
-probe-rs download cyw43-firmware/43439A0_clm.bin --binary-format bin --chip RP235x --base-address 0x10140000
+probe-rs download 3rdparty/cyw43-firmware/43439A0.bin --binary-format bin --chip RP235x --base-address 0x10100000
+probe-rs download 3rdparty/cyw43-firmware/43439A0_clm.bin --binary-format bin --chip RP235x --base-address 0x10140000
 ```
 
 ## Wiring
@@ -23,7 +23,7 @@ The board needs extra power (5V at VBUS)!
 
 ## BSEC library
 
-The `bsec/` directory must contain the precompiled BSEC 1.x static library for Cortex-M33 **hard-float** (`Cortex_M33F`). Download the BSEC Software Package from:
+The `3rdparty/bsec/` directory must contain the precompiled BSEC 1.x static library for Cortex-M33 **hard-float** (`Cortex_M33F`). Download the BSEC Software Package from:
 
 https://www.bosch-sensortec.com/software-tools/software/bsec/
 
@@ -32,10 +32,10 @@ Copy the following files from the archive:
 ```
 bsec_1-4-9-2_generic_release/
   algo/normal_version/bin/gcc/Cortex_M33F/
-    libalgobsec.a                               → bsec/libalgobsec.a
+    libalgobsec.a                               → 3rdparty/bsec/libalgobsec.a
 
   config/generic_33v_3s_4d/
-    bsec_iaq.config                             → bsec/bsec_iaq.config
+    bsec_iaq.config                             → 3rdparty/bsec/bsec_iaq.config
 ```
 
 The library **must** be `Cortex_M33F` (hard-float, FPv5-D16). The plain `Cortex_M33` variant uses a soft-float ABI which is incompatible with `thumbv8m.main-none-eabihf` and produces corrupt sensor readings.
