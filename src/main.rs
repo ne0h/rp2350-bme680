@@ -362,13 +362,21 @@ async fn main(spawner: Spawner) {
         return;
     }
 
+    const BSEC_SKIP_STATE: bool = match option_env!("BSEC_SKIP_STATE") {
+        Some(_) => true,
+        None => false,
+    };
     let mut state_buf = [0u8; 155];
-    match state_flash.load(&mut state_buf) {
-        Some(state) => match bsec.set_state(state) {
-            Ok(()) => info!("BSEC state restored ({} bytes)", state.len()),
-            Err(e) => warn!("BSEC set_state failed: {:?}", defmt::Debug2Format(&e)),
-        },
-        None => info!("No saved BSEC state, starting fresh"),
+    if BSEC_SKIP_STATE {
+        info!("BSEC_SKIP_STATE set, skipping flash state load");
+    } else {
+        match state_flash.load(&mut state_buf) {
+            Some(state) => match bsec.set_state(state) {
+                Ok(()) => info!("BSEC state restored ({} bytes)", state.len()),
+                Err(e) => warn!("BSEC set_state failed: {:?}", defmt::Debug2Format(&e)),
+            },
+            None => info!("No saved BSEC state, starting fresh"),
+        }
     }
 
     let mut scratch = [SubscriptionScratch::default(); 7];
