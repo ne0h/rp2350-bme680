@@ -1,0 +1,21 @@
+[package]
+name = "rp235x-bme680"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bme68x            = { version = "0.2", features = ["defmt"] }
+bsec              = { git = "https://github.com/ne0h/bsec.git", branch = "no_std", default-features = false }
+cortex-m-rt       = "0.7.0"
+defmt             = "1.0.1"
+defmt-rtt         = "1.0.0"
+embedded-hal      = "1.0"
+nb                = "1.0"
+panic-probe       = { version = "1.0.0", features = ["print-defmt"] }
+
+embassy-executor  = { version = "0.10.0", features = ["defmt", "platform-cortex-m", "executor-thread", "executor-interrupt"] }
+embassy-rp        = { version = "0.10.0", features = ["defmt", "unstable-pac", "time-driver", "critical-section-impl", "rp235xa", "binary-info"] }
+embassy-time      = { version = "0.5.1",  features = ["defmt", "defmt-timestamp-uptime"] }
+
+[profile.release]
+debug = true
