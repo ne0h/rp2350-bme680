@@ -12,6 +12,8 @@ use embassy_rp::i2c::{self, I2c};
 use embassy_rp::peripherals::I2C1;
 use embassy_time::{Delay, Instant};
 
+const TEMP_OFFSET: f32 = -2.0;
+
 pub struct EmbassyClock {
     start: Instant,
 }
@@ -82,7 +84,7 @@ impl BmeSensor for Bme680Sensor {
         let inputs = [
             Input {
                 sensor: InputKind::Temperature,
-                signal: v.temperature_celsius(),
+                signal: v.temperature_celsius() + TEMP_OFFSET,
             },
             Input {
                 sensor: InputKind::Pressure,
